@@ -348,37 +348,45 @@ export class FacebookProvider extends SocialAbstract implements SocialProvider {
     codeVerifier: string;
     refresh?: string;
   }) {
-    const getAccessToken = await (
-      await fetch(
-        `https://graph.facebook.com/${META_GRAPH_API_VERSION}/oauth/access_token` +
-          `?client_id=${process.env.FACEBOOK_APP_ID}` +
-          `&redirect_uri=${encodeURIComponent(
-            `${process.env.FRONTEND_URL}/integrations/social/facebook${
-              params.refresh ? `?refresh=${params.refresh}` : ''
-            }`
-          )}` +
-          `&client_secret=${process.env.FACEBOOK_APP_SECRET}` +
-          `&code=${params.code}`
-      )
-    ).json();
+    const getAccessTokenResponse = await fetch(
+      `https://graph.facebook.com/${META_GRAPH_API_VERSION}/oauth/access_token` +
+        `?client_id=${process.env.FACEBOOK_APP_ID}` +
+        `&redirect_uri=${encodeURIComponent(
+          `${process.env.FRONTEND_URL}/integrations/social/facebook${
+            params.refresh ? `?refresh=${params.refresh}` : ''
+          }`
+        )}` +
+        `&client_secret=${process.env.FACEBOOK_APP_SECRET}` +
+        `&code=${params.code}`
+    );
+    const getAccessToken = await getAccessTokenResponse.json();
 
-    const { access_token } = await (
-      await fetch(
-        `https://graph.facebook.com/${META_GRAPH_API_VERSION}/oauth/access_token` +
-          '?grant_type=fb_exchange_token' +
-          `&client_id=${process.env.FACEBOOK_APP_ID}` +
-          `&client_secret=${process.env.FACEBOOK_APP_SECRET}` +
-          `&fb_exchange_token=${getAccessToken.access_token}&fields=access_token,expires_in`
-      )
-    ).json();
+    if (getAccessToken.error || !getAccessToken.access_token) {
+      console.error('Facebook OAuth access token error:', getAccessToken);
+      throw new Error(getAccessToken?.error?.message || 'Failed to exchange Facebook code for access token');
+    }
 
-    const { data } = await (
-      await fetch(
-        `https://graph.facebook.com/${META_GRAPH_API_VERSION}/me/permissions?access_token=${access_token}`
-      )
-    ).json();
+    const exchangeResponse = await fetch(
+      `https://graph.facebook.com/${META_GRAPH_API_VERSION}/oauth/access_token` +
+        '?grant_type=fb_exchange_token' +
+        `&client_id=${process.env.FACEBOOK_APP_ID}` +
+        `&client_secret=${process.env.FACEBOOK_APP_SECRET}` +
+        `&fb_exchange_token=${getAccessToken.access_token}&fields=access_token,expires_in`
+    );
+    const exchangeData = await exchangeResponse.json();
+    const access_token = exchangeData.access_token || getAccessToken.access_token;
 
-    const permissions = data
+    const permissionsResponse = await fetch(
+      `https://graph.facebook.com/${META_GRAPH_API_VERSION}/me/permissions?access_token=${access_token}`
+    );
+    const permissionsData = await permissionsResponse.json();
+
+    if (!permissionsData.data) {
+      console.error('Facebook permissions query error:', permissionsData);
+      throw new Error(permissionsData?.error?.message || 'Failed to fetch Facebook permissions');
+    }
+
+    const permissions = permissionsData.data
       .filter((d: any) => d.status === 'granted')
       .map((p: any) => p.permission);
     this.checkScopes(this.scopes, permissions);

@@ -3,6 +3,7 @@ import { withSentryConfig } from '@sentry/nextjs';
 
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  allowedDevOrigins: ['postiz.mosen.dev'],
   experimental: {
     proxyTimeout: 90_000,
   },
